@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
@@ -18,29 +19,28 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateMapOf
-import kotlin.math.roundToInt
 
 enum class DropTargetStatus { NEUTRAL, CORRECT, INCORRECT }
 
@@ -63,90 +63,135 @@ fun GameScreen() {
     val processes = remember { mutableStateOf(getProcessesForStage1()) }
     var score by remember { mutableIntStateOf(0) }
     val completedProcesses = remember { mutableStateOf<Set<Int>>(emptySet()) }
+    // Registra errores históricos: si un proceso fue colocado mal alguna vez se queda registrado
+    val everIncorrectProcesses = remember { mutableStateOf<Set<Int>>(emptySet()) }
     val allProcessesCompleted =
         processes.value.isNotEmpty() && completedProcesses.value.size == processes.value.size
 
     val dragAndDropState = rememberDragAndDropState()
 
-    // ✅ Contenedor principal
+    // ✅ Contenedor principal (nuevo fondo)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(Color(0xFF0B1020)) // fondo oscuro agradable para legibilidad
     ) {
 
-        // ✅ Toda la estructura visual principal
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text("PMBOK Game - Fase 1") },
-                    actions = {
-                        Text(
-                            text = "Score: $score",
-                            modifier = Modifier.padding(end = 16.dp),
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
-                )
-            }
-        ) { paddingValues ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .padding(8.dp)
-            ) {
-                val groups = ProcessGroup.entries.toTypedArray()
+        // Definimos una tipografía local más agradable (usa Sans-Serif del sistema)
+        val customTypography = MaterialTheme.typography.copy(
+            titleLarge = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif),
+            headlineSmall = MaterialTheme.typography.headlineSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif),
+            bodyLarge = MaterialTheme.typography.bodyLarge.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif)
+        )
 
-                Column(Modifier.fillMaxHeight(0.6f)) {
-                    DropTargetRow(
-                        Modifier.weight(1f),
-                        groups.sliceArray(0..1),
-                        dragAndDropState
-                    ) { isCorrect ->
-                        if (isCorrect) score++
-                        dragAndDropState.draggedItem?.let { completedProcesses.value += it.id }
-                    }
-                    DropTargetRow(
-                        Modifier.weight(1f),
-                        groups.sliceArray(2..3),
-                        dragAndDropState
-                    ) { isCorrect ->
-                        if (isCorrect) score++
-                        dragAndDropState.draggedItem?.let { completedProcesses.value += it.id }
-                    }
-                    DropTargetRow(
-                        Modifier.weight(1f),
-                        groups.sliceArray(4..4),
-                        dragAndDropState
-                    ) { isCorrect ->
-                        if (isCorrect) score++
-                        dragAndDropState.draggedItem?.let { completedProcesses.value += it.id }
-                    }
-                }
-
-                Spacer(Modifier.height(16.dp))
-
-                ProcessTray(
-                    processes.value.filter { it.id !in completedProcesses.value },
-                    dragAndDropState
-                )
-            }
-        }
-
-        // ✅ El item que se está arrastrando
-        DraggableItem(dragAndDropState)
-
-        // ✅ Pantalla de retroalimentación al terminar
-        androidx.compose.animation.AnimatedVisibility(
-            visible = allProcessesCompleted,
-            enter = fadeIn() + slideInVertically(),
-            exit = fadeOut() + slideOutVertically()
+        MaterialTheme(
+            colorScheme = MaterialTheme.colorScheme,
+            typography = customTypography
         ) {
-            CongratulationsScreen {
-                completedProcesses.value = emptySet()
-                score = 0
+            // ✅ Toda la estructura visual principal
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = { Text("PM360 - Grupos de PMBOK", style = MaterialTheme.typography.titleLarge) },
+                        actions = {
+                            Text(
+                                text = "Score: $score",
+                                modifier = Modifier.padding(end = 16.dp),
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
+                    )
+                }
+            ) { paddingValues ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues)
+                        .padding(8.dp)
+                ) {
+                    val groups = ProcessGroup.values()
+
+                    // Hacemos que la zona de grupos ocupe la parte superior y empuje el tray hacia abajo
+                    Column(Modifier.weight(1f)) {
+                        DropTargetRow(
+                            modifier = Modifier.weight(1f),
+                            groups = groups.sliceArray(0..1),
+                            state = dragAndDropState
+                        ) { isCorrect ->
+                            dragAndDropState.draggedItem?.let { item ->
+                                if (isCorrect) {
+                                    score++
+                                    completedProcesses.value = completedProcesses.value + item.id
+                                    // notamos que fue corregido, pero mantenemos el histórico de errores
+                                } else {
+                                    // marcar como incorrecto (histórico)
+                                    everIncorrectProcesses.value = everIncorrectProcesses.value + item.id
+                                }
+                            }
+                        }
+                        DropTargetRow(
+                            modifier = Modifier.weight(1f),
+                            groups = groups.sliceArray(2..3),
+                            state = dragAndDropState
+                        ) { isCorrect ->
+                            dragAndDropState.draggedItem?.let { item ->
+                                if (isCorrect) {
+                                    score++
+                                    completedProcesses.value = completedProcesses.value + item.id
+                                } else {
+                                    everIncorrectProcesses.value = everIncorrectProcesses.value + item.id
+                                }
+                            }
+                        }
+                        DropTargetRow(
+                            modifier = Modifier.weight(1f),
+                            groups = groups.sliceArray(4..4),
+                            state = dragAndDropState
+                        ) { isCorrect ->
+                            dragAndDropState.draggedItem?.let { item ->
+                                if (isCorrect) {
+                                    score++
+                                    completedProcesses.value = completedProcesses.value + item.id
+                                } else {
+                                    everIncorrectProcesses.value = everIncorrectProcesses.value + item.id
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    // Tray con procesos: más grande, más redondeado y anclado abajo
+                    ProcessTray(
+                        processes = processes.value.filter { it.id !in completedProcesses.value },
+                        state = dragAndDropState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(200.dp),
+                        trayColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                }
+            }
+
+            // ✅ El item que se está arrastrando
+            DraggableItem(dragAndDropState)
+
+            // ✅ Pantalla de retroalimentación al terminar
+            AnimatedVisibility(
+                visible = allProcessesCompleted,
+                enter = fadeIn() + slideInVertically(),
+                exit = fadeOut() + slideOutVertically()
+            ) {
+                CongratulationsScreen(
+                    completed = completedProcesses.value,
+                    incorrect = everIncorrectProcesses.value,
+                    allProcesses = processes.value
+                ) {
+                    completedProcesses.value = emptySet()
+                    everIncorrectProcesses.value = emptySet()
+                    score = 0
+                }
             }
         }
     }
@@ -166,8 +211,13 @@ fun ColumnScope.DropTargetRow(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        groups.forEach { group ->
-            DropTarget(Modifier.weight(1f), group = group, state = state, onDrop = onDrop)
+        if (groups.size == 1) {
+            // Si solo hay una cajita en la fila, la centramos y le damos la mitad del ancho
+            DropTarget(Modifier.fillMaxWidth(0.5f), group = groups[0], state = state, onDrop = onDrop)
+        } else {
+            groups.forEach { group ->
+                DropTarget(Modifier.weight(1f), group = group, state = state, onDrop = onDrop)
+            }
         }
     }
 }
@@ -210,9 +260,9 @@ fun RowScope.DropTarget(
             DropTargetStatus.CORRECT -> Color(0xFF4CAF50).copy(alpha = 0.6f)
             DropTargetStatus.INCORRECT -> Color(0xFFF44336).copy(alpha = 0.6f)
             else -> if (state.dropTarget == group)
-                MaterialTheme.colorScheme.secondaryContainer
+                group.color.copy(alpha = 0.95f)
             else
-                MaterialTheme.colorScheme.surfaceVariant
+                group.color.copy(alpha = 0.6f)
         },
         label = "color_animation"
     )
@@ -238,23 +288,57 @@ fun RowScope.DropTarget(
             },
         contentAlignment = Alignment.Center
     ) {
-        // El Card ahora solo es el fondo visual
+        // El Card ahora solo es el fondo visual con mejor diseño
         Card(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize(),
             elevation = CardDefaults.cardElevation(defaultElevation = elevation),
-            colors = CardDefaults.cardColors(containerColor = color)
+            colors = CardDefaults.cardColors(containerColor = color),
+            shape = RoundedCornerShape(16.dp)
         ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            // Contenido: título centrado arriba y icono centrado abajo (ambos centrados)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                // Texto en la parte superior, centrado
                 Text(
                     text = group.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp),
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(8.dp)
+                    color = Color.White,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
                 )
+
+                Spacer(Modifier.height(6.dp))
+
+                // Icono centrado abajo — ocupa gran parte de la altura (~80-85%)
+                if (group.iconRes != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.8f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painter = painterResource(id = group.iconRes),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .fillMaxHeight(0.85f)
+                                .aspectRatio(1f)
+                        )
+                    }
+                }
             }
         }
 
         // AnimatedVisibility está ahora fuera del scope del Card, directamente en el Box
+        // Usamos androidx.compose.animation.AnimatedVisibility explícitamente
         androidx.compose.animation.AnimatedVisibility(
             visible = targetStatus != DropTargetStatus.NEUTRAL,
             enter = fadeIn(),
@@ -282,28 +366,42 @@ fun RowScope.DropTarget(
 }
 
 @Composable
-fun ProcessTray(processes: List<ProcessItem>, state: DragAndDropState) {
+fun ProcessTray(
+    processes: List<ProcessItem>,
+    state: DragAndDropState,
+    modifier: Modifier = Modifier,
+    trayColor: Color = Color(0xFF111827)
+) {
     Card(
-        modifier = Modifier.fillMaxSize(),
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+        modifier = modifier,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        colors = CardDefaults.cardColors(containerColor = trayColor)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.Start
         ) {
-            Text("Arrastra un Proceso", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(16.dp))
+            Text(
+                "Arrastra un Proceso",
+                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 20.sp),
+                color = Color.White
+            )
+            Spacer(Modifier.height(8.dp))
             if (processes.isNotEmpty()) {
                 LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     items(processes, key = { it.id }) { process ->
                         DraggableProcessCard(process = process, state = state)
                     }
+                }
+            } else {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("No hay procesos", color = Color.LightGray)
                 }
             }
         }
@@ -353,10 +451,21 @@ fun DraggableProcessCard(process: ProcessItem, state: DragAndDropState) {
                     }
                 )
             },
-        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(text = process.name, modifier = Modifier.padding(16.dp), textAlign = TextAlign.Center)
+        // Diseño de la tarjeta draggable: texto a la izquierda, icono/placeholder a la derecha
+        Row(modifier = Modifier.fillMaxSize().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = process.name,
+                    modifier = Modifier.padding(start = 8.dp, end = 8.dp),
+                    textAlign = TextAlign.Start,
+                    color = Color.White,
+                    fontSize = 14.sp
+                )
+            }
         }
     }
 }
@@ -365,6 +474,10 @@ fun DraggableProcessCard(process: ProcessItem, state: DragAndDropState) {
 fun DraggableItem(state: DragAndDropState) {
     state.draggedItem?.let { item ->
         val scale by animateFloatAsState(if (state.isDragging) 1.1f else 1f, label = "scale")
+        val bgColor = item.correctGroup.color.copy(alpha = 0.95f)
+        val textColor = if (bgColor.luminance() > 0.5f) Color.Black else Color.White
+
+        val elevationPx = with(LocalDensity.current) { 12.dp.toPx() }
         Card(
             modifier = Modifier
                 .zIndex(1f)
@@ -373,19 +486,25 @@ fun DraggableItem(state: DragAndDropState) {
                     translationY = state.dragPosition.y
                     scaleX = scale
                     scaleY = scale
-                    shadowElevation = 12.dp.toPx()
+                    shadowElevation = elevationPx
                 },
-            elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
+            elevation = CardDefaults.cardElevation(defaultElevation = 12.dp),
+            colors = CardDefaults.cardColors(containerColor = bgColor)
         ) {
             Box(modifier = Modifier.size(200.dp, 120.dp), contentAlignment = Alignment.Center) {
-                Text(text = item.name, modifier = Modifier.padding(16.dp), textAlign = TextAlign.Center)
+                Text(text = item.name, modifier = Modifier.padding(16.dp), textAlign = TextAlign.Center, color = textColor)
             }
         }
     }
 }
 
 @Composable
-fun CongratulationsScreen(onPlayAgain: () -> Unit) {
+fun CongratulationsScreen(
+    completed: Set<Int>,
+    incorrect: Set<Int>,
+    allProcesses: List<ProcessItem>,
+    onPlayAgain: () -> Unit
+) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -398,13 +517,61 @@ fun CongratulationsScreen(onPlayAgain: () -> Unit) {
             verticalArrangement = Arrangement.Center
         ) {
             Text("¡Felicidades!", fontSize = 48.sp, color = Color.White)
+            Spacer(Modifier.height(8.dp))
             Text(
                 "Has completado todos los procesos.",
-                fontSize = 24.sp,
+                fontSize = 20.sp,
                 color = Color.White,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(12.dp))
+            Text("Aciertos: ${completed.size}   Errores (históricos): ${incorrect.size}", color = Color.White)
+            Spacer(Modifier.height(12.dp))
+
+            if (incorrect.isEmpty()) {
+                Text("¡Perfecto! No hubo errores.", color = Color.Green.copy(alpha = 0.9f))
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Revisa los siguientes procesos:", color = Color.White)
+                    Spacer(Modifier.height(8.dp))
+                    val lookup = allProcesses.associateBy { it.id }
+                    incorrect.forEach { id ->
+                        val name = lookup[id]?.name ?: "Proceso #$id"
+                        Text("• $name", color = Color(0xFFFFCDD2))
+                    }
+                    Spacer(Modifier.height(8.dp))
+
+                    // Analizar por grupo y dar una sugerencia concreta
+                    val groupCounts: Map<ProcessGroup, Int> =
+                        incorrect.mapNotNull { lookup[it]?.correctGroup }
+                            .groupingBy { it }
+                            .eachCount()
+
+                    val worstGroup = groupCounts.maxByOrNull { it.value }?.key
+                    if (worstGroup != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Áreas a mejorar: ${worstGroup.title}", color = Color(0xFFFFEE58))
+                        val tip = when (worstGroup) {
+                            ProcessGroup.INICIO -> "Repasa qué inicia el proyecto: Acta de Constitución, identificación de interesados y objetivos. Pista: piensa quién autoriza el proyecto."
+                            ProcessGroup.PLANIFICACION -> "Enfócate en alcance, cronograma y costos. Pista: muchos errores vienen de confundir 'definir' vs 'planificar'."
+                            ProcessGroup.EJECUCION -> "Revisa cómo se gestionan recursos y comunicaciones en la práctica. Pista: la ejecución es donde se entrega el trabajo."
+                            ProcessGroup.MONITOREO -> "Estudia control integrado de cambios y seguimiento del desempeño. Pista: monitoreo detecta variaciones respecto al plan."
+                            ProcessGroup.CIERRE -> "Repasa actividades de cierre y lecciones aprendidas. Pista: cierre valida aceptación y documentación final."
+                        }
+                        Text(tip, color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(8.dp), textAlign = TextAlign.Center)
+                    } else {
+                        Text(
+                            "Consejo: repasa la planificación y el propósito de cada grupo de procesos.",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
             Button(onClick = onPlayAgain) {
                 Text("Jugar de Nuevo")
             }
