@@ -370,12 +370,12 @@ fun ProcessTray(
     processes: List<ProcessItem>,
     state: DragAndDropState,
     modifier: Modifier = Modifier,
-    trayColor: Color = Color(0xFF111827)
+    trayColor: Color = Color(0xFF1E293B)
 ) {
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        colors = CardDefaults.cardColors(containerColor = trayColor)
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
     ) {
         Column(
             modifier = Modifier
@@ -453,7 +453,7 @@ fun DraggableProcessCard(process: ProcessItem, state: DragAndDropState) {
             },
         elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF334155))
     ) {
         // Diseño de la tarjeta draggable: texto a la izquierda, icono/placeholder a la derecha
         Row(modifier = Modifier.fillMaxSize().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -474,7 +474,7 @@ fun DraggableProcessCard(process: ProcessItem, state: DragAndDropState) {
 fun DraggableItem(state: DragAndDropState) {
     state.draggedItem?.let { item ->
         val scale by animateFloatAsState(if (state.isDragging) 1.1f else 1f, label = "scale")
-        val bgColor = item.correctGroup.color.copy(alpha = 0.95f)
+        val bgColor = Color(0xFF334155)
         val textColor = if (bgColor.luminance() > 0.5f) Color.Black else Color.White
 
         val elevationPx = with(LocalDensity.current) { 12.dp.toPx() }
